@@ -1,0 +1,72 @@
+@{ ViewData["Title"] = "Погода"; }
+<h1>Погода у місті</h1>
+<form id="weather-form">
+    <label for="city">Назва міста</label>
+    <input id="city" name="city" required maxlength="100" placeholder="Київ" />
+    <button id="search">Знайти</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="weather" hidden>
+    <h2 id="place"></h2>
+    <p id="temperature"></p>
+    <p id="description"></p>
+    <p id="humidity"></p>
+    <p id="wind"></p>
+</section>
+<p><small>Дані: <a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0.</small></p>
+@section Scripts { <script>
+const form = document.getElementById('weather-form');
+const status = document.getElementById('status');
+const result = document.getElementById('weather');
+const button = document.getElementById('search');
+
+function describeWeather(code) {
+    if (code === 0) return 'Ясно';
+    if (code <= 3) return 'Мінлива хмарність';
+    if (code === 45 || code === 48) return 'Туман';
+    if (code >= 51 && code <= 57) return 'Мряка';
+    if (code >= 61 && code <= 67) return 'Дощ';
+    if (code >= 71 && code <= 77) return 'Сніг';
+    if (code >= 80 && code <= 82) return 'Злива';
+    if (code === 85 || code === 86) return 'Снігопад';
+    if (code >= 95 && code <= 99) return 'Гроза';
+    return 'Немає опису погоди';
+}
+
+async function getJson(url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Сервіс погоди недоступний. Спробуйте пізніше.');
+    return response.json();
+}
+
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const city = document.getElementById('city').value.trim();
+    result.hidden = true;
+    status.className = '';
+    if (!city) { status.textContent = 'Введіть назву міста.'; return; }
+    button.disabled = true;
+    status.textContent = 'Завантаження…';
+    try {
+        const places = await getJson('https://geocoding-api.open-meteo.com/v1/search?' + new URLSearchParams({ name: city, count: 1, language: 'uk' }));
+        if (!places.results?.length) throw new Error('Місто не знайдено.');
+        const place = places.results[0];
+        const data = await getJson('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: place.latitude, longitude: place.longitude, current: 'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m', timezone: 'auto' }));
+        const weather = data.current;
+        if (!weather || !Number.isFinite(weather.temperature_2m)) throw new Error('Немає даних про погоду.');
+        document.getElementById('place').textContent = `${place.name}, ${place.country || ''}`;
+        document.getElementById('temperature').textContent = `Температура: ${weather.temperature_2m} °C`;
+        document.getElementById('description').textContent = describeWeather(weather.weather_code);
+        document.getElementById('humidity').textContent = `Вологість: ${weather.relative_humidity_2m} %`;
+        document.getElementById('wind').textContent = `Вітер: ${weather.wind_speed_10m} км/год`;
+        result.hidden = false;
+        status.textContent = '';
+    } catch (error) {
+        status.className = 'error';
+        status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'Помилка з’єднання. Спробуйте ще раз.' : error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
+</script> }
